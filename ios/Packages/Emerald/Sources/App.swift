@@ -53,6 +53,9 @@ final class GameController: UIViewController, UIAdaptivePresentationControllerDe
     }
   #endif
   private let audio = CartridgeAudio()
+  private let playbackButton = UIButton(type: .system)
+  private var playbackSpeed = 1.0
+  private var balancedGraphics = UserDefaults.standard.object(forKey: "personal.graphics.smooth") as? Bool ?? true
   let controls = Controls()
   // The 3D field has its own controls. The key set stays for the original
   // picture, other cartridges and the older UI tests, which look for keys.
@@ -341,10 +344,80 @@ final class GameController: UIViewController, UIAdaptivePresentationControllerDe
     display.preferredFramesPerSecond = 60
     display.add(to: .main, forMode: .common)
     link = display
+    playbackButton.configuration = .filled()
+    playbackButton.configuration?.cornerStyle = .capsule
+    playbackButton.configuration?.baseBackgroundColor = UIColor(white: 0.08, alpha: 0.78)
+    playbackButton.configuration?.baseForegroundColor = .white
+    playbackButton.configuration?.image = UIImage(systemName: "speedometer")
+    playbackButton.configuration?.imagePadding = 5
+    playbackButton.showsMenuAsPrimaryAction = true
+    playbackButton.accessibilityLabel = "Playback settings"
+    playbackButton.layer.zPosition = 10
+    view.addSubview(playbackButton)
+    updatePlaybackMenu()
+    view.setNeedsLayout()
     #if DEBUG
       TouchRehearsal.begin(in: view, touch: touch)
     #endif
   }
+  private func updatePlaybackMenu() {
+    playbackButton.configuration?.title = String(format: "%g×", playbackSpeed)
+    var actions: [UIMenuElement] = [1.0, 1.5, 2.0].map { value in
+      UIAction(title: String(format: "%g×", value), state: playbackSpeed == value ? .on : .off) { [weak self] _ in
+        self?.setPlaybackSpeed(value)
+      }
+    }
+    let speed = UIMenu(title: "Speed (audio off above 1×)", options: .displayInline, children: actions)
+    actions = [
+      UIAction(title: "Smoother 3D", image: UIImage(systemName: "gauge.medium"),
+               state: balancedGraphics ? .on : .off) { [weak self] _ in
+        guard let self else { return }
+        balancedGraphics.toggle()
+        UserDefaults.standard.set(balancedGraphics, forKey: "personal.graphics.smooth")
+        previousField = nil
+        view.setNeedsLayout()
+        updatePlaybackMenu()
+      },
+    ]
+    let graphics = UIMenu(title: "Graphics", options: .displayInline, children: actions)
+    #if EMERALD_PACKAGE
+    playbackButton.menu = UIMenu(children: [
+      speed, graphics,
+      UIAction(title: "Cheat codes…", image: UIImage(systemName: "list.bullet.rectangle")) { [weak self] _ in
+        self?.editCheats()
+      }
+    ])
+    #else
+    playbackButton.menu = UIMenu(children: [speed, graphics])
+    #endif
+  }
+  private func setPlaybackSpeed(_ value: Double) {
+    guard value != playbackSpeed else { return }
+    // Stop the audio callback before resetting the shared ring. While fast
+    // forwarding the core still advances every frame, but audio is muted.
+    audio.pause()
+    playbackSpeed = value
+    previousField = nil
+    if value == 1, link?.isPaused == false { audio.start() }
+    updatePlaybackMenu()
+  }
+  #if EMERALD_PACKAGE
+  private func editCheats() {
+    guard let game, presentedViewController == nil, !game.cartridge.rescuePreview else { return }
+    letGo()
+    audio.pause()
+    link?.isPaused = true
+    let editor = PersonalCheatEditor(key: game.cartridge.digest, apply: { [weak self, weak game] lines, format in
+      guard let self, let game, self.game === game else { return false }
+      return lines.withCString { gameSetCheats($0, format) }
+    }, close: { [weak self] in
+      self?.dismiss(animated: true) { self?.resume() }
+    })
+    let sheet = UIHostingController(rootView: editor)
+    sheet.isModalInPresentation = true
+    present(sheet, animated: true)
+  }
+  #endif
   /// Every change between the 3D view and the original picture.
   func flip() {
     guard let game else { return }
@@ -487,6 +560,8 @@ final class GameController: UIViewController, UIAdaptivePresentationControllerDe
     if !ProcessInfo.processInfo.arguments.contains("-UITest") {
       UserDefaults.standard.set(item.slot, forKey: "current")
     }
+    playbackSpeed = 1
+    updatePlaybackMenu()
     audio.clock.reset(sessionStep: true)
     lastField = nil
     // Another cartridge has its keys at once. Emerald gets a moment to show its own controls.
@@ -583,6 +658,8 @@ final class GameController: UIViewController, UIAdaptivePresentationControllerDe
     let division = game.original || game.playingOpening ? hinge : nil
     let layout = Layout(view.bounds, division: division, classic: !game.field)
     let safe = view.safeAreaInsets
+    playbackButton.frame = CGRect(x: view.bounds.midX - 44, y: safe.top + 4, width: 88, height: 40)
+    view.bringSubviewToFront(playbackButton)
     let wide = living || covered
     let scene = wide ? Layout(world: view.bounds, safe: safe, division: nil) : layout
     let sheet = wide ? Layout(world: view.bounds, safe: .zero, division: nil) : layout
@@ -658,8 +735,12 @@ final class GameController: UIViewController, UIAdaptivePresentationControllerDe
     #else
       let scale = view.window?.screen.nativeScale ?? 2
     #endif
+    // A slightly smaller 3D drawable lowers GPU cost and helps audio keep up.
+    // Native resolution remains available; the original pixel view is unchanged.
+    let renderScale: CGFloat = balancedGraphics && !still ? 0.78 : 1
     let pixels = CGSize(
-      width: max(1, (size.width * scale).rounded()), height: max(1, (size.height * scale).rounded())
+      width: max(1, (size.width * scale * renderScale).rounded()),
+      height: max(1, (size.height * scale * renderScale).rounded())
     )
     if screen.drawableSize != pixels { screen.drawableSize = pixels }
     // On the way to 3D the keys fade where they are. They take their new places afterwards.
@@ -724,7 +805,7 @@ final class GameController: UIViewController, UIAdaptivePresentationControllerDe
     let modal = presentedViewController ?? parent?.presentedViewController
     let hidden = modal != nil && !isOpeningFromLibrary(modal)
     link?.isPaused = hidden
-    if !hidden && game != nil { audio.start() }
+    if !hidden && game != nil && playbackSpeed == 1 { audio.start() }
   }
   // A first-time Metal compile can outlast the approach to an arena.
   // Keep the last drawable and pause input sampling at this exact tick.
@@ -779,7 +860,7 @@ final class GameController: UIViewController, UIAdaptivePresentationControllerDe
     guard let game, screen.bounds.width > 0 else { return }
     last = sender.timestamp
     let field = game.profile as? EmeraldProfile
-    let due = audio.clock.ticks(at: sender.timestamp, rate: game.rate)
+    let due = audio.clock.ticks(at: sender.timestamp, rate: game.rate * playbackSpeed)
     let resumedFrame = waitingSince != nil
     if resumedFrame {
       if game.pending {
@@ -797,9 +878,9 @@ final class GameController: UIViewController, UIAdaptivePresentationControllerDe
       !covered && (renderer?.movingBattle(game) != nil || renderer?.movingPair(game) == true)
     let walking = canMove && (field?.follow.walking ?? 0) != 0
     motion.update(
-      sender, moving: walking || strike,
+      sender, moving: !balancedGraphics && playbackSpeed == 1 && (walking || strike),
       display: view.window?.screen)
-    let fast = motion.fast && sender.targetTimestamp - sender.timestamp < 1 / 66.0
+    let fast = !balancedGraphics && playbackSpeed == 1 && motion.fast && sender.targetTimestamp - sender.timestamp < 1 / 66.0
     let smooth = canMove && fast && !strike
     if !smooth { previousField = nil }
     for i in 0..<ticks {
@@ -932,6 +1013,7 @@ final class GameController: UIViewController, UIAdaptivePresentationControllerDe
       plated ? view.bringSubviewToFront(touch) : view.insertSubview(touch, aboveSubview: controls)
       if !living { touch.isHidden = !plated }
     }
+    if view.subviews.last !== playbackButton { view.bringSubviewToFront(playbackButton) }
     if onward.isHidden == passive {
       onward.isHidden.toggle()
       if onward.isHidden { game.pad.keys &= ~1 }
