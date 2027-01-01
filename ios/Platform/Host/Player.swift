@@ -35,6 +35,7 @@ public enum GameAudioSession {
   private var taps: Int32 = 0
   private var link: CADisplayLink?
   private var next: Double = 0
+  @Published private(set) var speed = 1.0
   private let engine = AVAudioEngine()
   #if !CONSOLE_MODULE
     @Published var mode = Mode.video
@@ -73,10 +74,12 @@ public enum GameAudioSession {
   func resume() {
     guard link == nil else { return }
     next = 0
-    do {
-      try GameAudioSession.activate()
-      try engine.start()
-    } catch { NSLog("Audio unavailable %@", error.localizedDescription) }
+    if speed == 1 {
+      do {
+        try GameAudioSession.activate()
+        try engine.start()
+      } catch { NSLog("Audio unavailable %@", error.localizedDescription) }
+    }
     let display = CADisplayLink(target: self, selector: #selector(draw))
     display.preferredFramesPerSecond = 60
     display.add(to: .main, forMode: .common)
@@ -89,12 +92,22 @@ public enum GameAudioSession {
     keys = 0
     taps = 0
     engine.stop()
+    session.clearAudio()
+  }
+
+  func setSpeed(_ value: Double) {
+    guard value != speed else { return }
+    let active = link != nil
+    if active { pause() }
+    speed = value
+    if active { resume() }
   }
 
   @objc private func draw(_ display: CADisplayLink) {
     let time = display.targetTimestamp
     if time < next { return }
     if time - next > 0.05 { next = time }
+    var steps = 0
     repeat {
       var input = keys | taps
       #if DEBUG && targetEnvironment(simulator)
@@ -102,8 +115,10 @@ public enum GameAudioSession {
       #endif
       session.step(input)
       taps = 0
-      next += 1 / session.rate
-    } while next <= time
+      next += 1 / (session.rate * speed)
+      steps += 1
+    } while next <= time && steps < 4
+    if next <= time { next = time + 1 / (session.rate * speed) }
     let pixels = session.display
     #if CONSOLE_MODULE
       pixels.withUnsafeBytes {
@@ -601,6 +616,7 @@ struct Player: View {
   @StateObject private var console: Console
   @Environment(\.scenePhase) private var phase
   @State private var errorText: String?
+  @State private var editingCheats = false
   #if !CONSOLE_MODULE
     @State private var expanded = false
   #endif
@@ -624,6 +640,39 @@ struct Player: View {
         if mode == .video { expanded = false }
       }
     #endif
+    .overlay(alignment: .top) {
+      Menu {
+        ForEach([1.0, 1.5, 2.0, 3.0, 4.0], id: \.self) { value in
+          Button {
+            console.setSpeed(value)
+          } label: {
+            if console.speed == value { Label(String(format: "%g×", value), systemImage: "checkmark") }
+            else { Text(String(format: "%g×", value)) }
+          }
+        }
+        if console.session.width == 240 {
+          Divider()
+          Button("Cheat codes…") {
+            console.pause()
+            editingCheats = true
+          }
+        }
+      } label: {
+        Label(String(format: "%g×", console.speed), systemImage: "speedometer")
+          .font(.system(size: 14, weight: .semibold))
+          .foregroundStyle(.white)
+          .padding(.horizontal, 12).padding(.vertical, 10)
+          .background(.black.opacity(0.78), in: Capsule())
+      }.accessibilityLabel("Playback settings").padding(.top, 6)
+    }
+    .sheet(isPresented: $editingCheats, onDismiss: {
+      if phase == .active { console.resume() }
+    }) {
+      PersonalCheatEditor(key: console.session.cartridgeID, apply: { code, format in
+        console.session.setCheats(code, format: format)
+      }, close: { editingCheats = false })
+      .interactiveDismissDisabled()
+    }
     .onAppear {
       errorText = console.session.warnings.first
       console.resume()
@@ -631,7 +680,7 @@ struct Player: View {
     .onDisappear { console.pause() }
     .onChange(of: phase) { _, next in
       if next == .active {
-        console.resume()
+        if !editingCheats { console.resume() }
       } else {
         console.pause()
         do { try console.session.save() } catch { errorText = error.localizedDescription }
@@ -887,4 +936,98 @@ struct Player: View {
             .onEnded { _ in console.press(bit, false) })
     }
   #endif
+}
+
+ 
+/// A personal cheat group. Store the user's text, not an automatic enable flag.
+/// The active core owns the decoded codes, and disabling does not undo RAM writes.
+public struct PersonalCheatEditor: View {
+  @State private var codes: String
+  @State private var format: Int32
+  @State private var errorText: String?
+  private let key: String
+  private let apply: (String, Int32) -> Bool
+  private let close: () -> Void
+
+  public init(key: String, apply: @escaping (String, Int32) -> Bool, close: @escaping () -> Void) {
+    self.key = "personal-cheats." + key
+    self.apply = apply
+    self.close = close
+    let stored = UserDefaults.standard
+    _codes = State(initialValue: stored.string(forKey: "personal-cheats." + key + ".codes") ?? "")
+    _format = State(initialValue: Int32(stored.integer(forKey: "personal-cheats." + key + ".format")))
+  }
+
+  public var body: some View {
+    NavigationStack {
+      Form {
+        Section("Code format") {
+          Picker("Format", selection: $format) {
+            Text("Auto detect").tag(Int32(0))
+            Text("CodeBreaker").tag(Int32(1))
+            Text("GameShark").tag(Int32(2))
+            Text("Action Replay").tag(Int32(3))
+          }
+        }
+        Section {
+          TextEditor(text: $codes)
+            .font(.system(.body, design: .monospaced))
+            .textInputAutocapitalization(.characters)
+            .autocorrectionDisabled()
+            .frame(minHeight: 150)
+            .accessibilityLabel("Cheat codes")
+        } header: {
+          Text("One code per line")
+        } footer: {
+          Text("Enter your own GBA codes, with or without spaces. Only enable one compatible group at a time. Up to 64 lines; use the matching ROM revision. Codes are not automatically enabled on relaunch.")
+        }
+        Section {
+          Button("Apply and enable") { enable() }
+          Button("Disable all cheats") {
+            if apply("", 0) { remember(); close() }
+            else { errorText = "Cheats are unavailable for this cartridge." }
+          }
+        } footer: {
+          Text("Back up your game save before enabling cheats. They can change your save permanently; disabling does not undo changes already made. The 3D presentation may not understand unexpected game states.")
+        }
+        if let errorText {
+          Section { Text(errorText).foregroundStyle(.red) }
+        }
+      }
+      .navigationTitle("Cheat codes")
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: close) }
+      }
+    }
+  }
+
+  private func remember() {
+    UserDefaults.standard.set(String(codes.prefix(4096)), forKey: key + ".codes")
+    UserDefaults.standard.set(Int(format), forKey: key + ".format")
+  }
+  private func enable() {
+    let rows = codes.components(separatedBy: CharacterSet.newlines.union(CharacterSet(charactersIn: ";")))
+      .map { $0.filter { !$0.isWhitespace } }.filter { !$0.isEmpty }
+    guard !rows.isEmpty, rows.count <= 64 else {
+      errorText = "Enter between 1 and 64 code lines."
+      return
+    }
+    let normalized = rows.compactMap { row -> String? in
+      let upper = row.uppercased()
+      let allowed = format == 1 ? upper.count == 12 : format == 0 ? (upper.count == 12 || upper.count == 16) : upper.count == 16
+      guard allowed, upper.utf8.allSatisfy({ (48...57).contains($0) || (65...70).contains($0) }) else { return nil }
+      return String(upper.prefix(8)) + " " + String(upper.dropFirst(8))
+    }
+    guard normalized.count == rows.count else {
+      errorText = "Each line needs 12 hexadecimal digits for CodeBreaker, or 16 for GameShark / Action Replay."
+      return
+    }
+    guard apply(normalized.joined(separator: "\n"), format) else {
+      errorText = "mGBA rejected this group. Check the format and code lines."
+      return
+    }
+    remember()
+    close()
+  }
 }
