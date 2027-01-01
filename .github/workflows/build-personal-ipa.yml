@@ -1,4 +1,4 @@
-name: Build personal iPhone IPA
+name: Build personal iPhone IPA V2
 
 on:
   workflow_dispatch:
@@ -39,7 +39,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          bash ./setup phone --independent --name "Console" --bundle-id org.personal.gameconsole
+          bash ./setup phone --independent --name "Console V2" --bundle-id org.personal.gameconsole.v2
           xcodebuild -list -project ios/superdream.xcodeproj
 
       - name: Compile for arm64 iPhone without signing
@@ -64,8 +64,8 @@ jobs:
           /usr/bin/lipo -archs "$APP/$EXEC" | grep -w arm64
           mkdir -p "$RUNNER_TEMP/package/Payload" dist
           ditto "$APP" "$RUNNER_TEMP/package/Payload/superdream.app"
-          (cd "$RUNNER_TEMP/package" && /usr/bin/zip -qr "$GITHUB_WORKSPACE/dist/Superdream.ipa" Payload)
-          /usr/bin/unzip -tq dist/Superdream.ipa
+          (cd "$RUNNER_TEMP/package" && /usr/bin/zip -qr "$GITHUB_WORKSPACE/dist/Superdream-V2.ipa" Payload)
+          /usr/bin/unzip -tq dist/Superdream-V2.ipa
           git archive --format=tar.gz -o dist/corresponding-source.tar.gz HEAD \
             ios setup notices LICENSE LICENSES LICENSING.md FILE_LICENSES.json TRADEMARKS.md \
             README.md THIRD_PARTY_NOTICES.md DEPENDENCY_NOTICES.md DEPENDENCY_REBUILD.md \
@@ -78,18 +78,18 @@ jobs:
           cp -R notices dist/
           cp ios/Packages/Emerald/LICENSE dist/Emerald-LICENSE.txt
           {
-            printf '%s\n' 'Unofficial independent personal-use build of the superdream emulator.'
+            printf '%s\n' 'Unofficial independent personal-use V2 build of the superdream emulator. Experimental playback controls and smoother 3D.'
             printf '%s\n' 'No ROM, Nintendo models, or signing credentials included.'
             printf '%s\n' 'Required Notice: Copyright 2026 Anshu Chimala and the superdream enhancement contributors. Licensed under PolyForm Noncommercial 1.0.0.'
             printf 'Source commit: %s\n' "$GITHUB_SHA"
             printf '%s\n' 'See DEPENDENCY_REBUILD.md and the included corresponding source for modification/relink instructions.'
             xcodebuild -version
-            shasum -a 256 dist/Superdream.ipa
+            shasum -a 256 dist/Superdream-V2.ipa
           } > dist/BUILD.txt
 
       - uses: actions/upload-artifact@v4
         with:
-          name: personal-iphone-ipa
+          name: personal-iphone-ipa-v2
           path: dist/
-          retention-days: 1
+          retention-days: 3
           if-no-files-found: error
