@@ -6,7 +6,7 @@ import Synchronization
 /// render block. Reset while stopped, before starting the engine.
 final class AudioSync {
   static let sampleRate = 48_000
-  static let queueLimit = 4_096  // Game.c admission limit, not the ring size
+  static let queueLimit = 6_144  // GameDriver admission limit, not the ring size
   static let maxTicks = 4
 
   let preroll = Preroll()
@@ -35,9 +35,8 @@ final class AudioSync {
     }
     guard timestamp > previous else { return 0 }
     last = timestamp
-    // A 100 ms hitch would publish six batches into a five-batch queue.
-    // Leave a tick of headroom for the next refresh. Retain fractional
-    // phase, never a backlog of stale inputs to run again on that refresh.
+    // Bound catch-up work even after a GPU hitch. Retain fractional phase,
+    // never a backlog of stale inputs to run again on the next refresh.
     let elapsed = (timestamp - previous) * rate
     if elapsed >= Double(Self.maxTicks) { return Self.maxTicks }
     credit += elapsed
@@ -56,9 +55,8 @@ final class AudioSync {
     }
 
     fileprivate func start(at timestamp: Double, sessionStep: Bool) {
-      // A missed 60 Hz refresh (1600) plus a 1024-frame pull, less the
-      // clock's half-tick lead (400), rounded up to a 128-frame boundary.
-      let lead = 2304 - (sessionStep ? sampleRate / 60 : 0)
+      // Allow a slightly longer preroll to absorb occasional GPU stalls.
+      let lead = 3072 - (sessionStep ? sampleRate / 60 : 0)
       let time = timestamp + Double(lead) / Double(sampleRate)
       deadline.store(time.bitPattern, ordering: .relaxed)
     }
