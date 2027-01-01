@@ -6,6 +6,9 @@
 // One core, one owner on the display thread.
 void gameAudio(float *left,float *right,uint32_t frames);
 void gameClearAudio(void);
+// Apply one GBA cheat group atomically; an empty string disables it.
+// Format: 0 auto, 1 CodeBreaker, 2 GameShark, 3 Action Replay.
+bool gameSetCheats(const char *lines, int format);
 void gameClose(void);
 int gameWidth(void);
 int gameHeight(void);
