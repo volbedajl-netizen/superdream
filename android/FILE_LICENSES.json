@@ -1,0 +1,120 @@
+{
+  "scope": "Original Android host and GPU lab code; repository MIT terms. Third-party emulator notices accompany builds. No copyrighted cartridge assets included.",
+  "files": {
+    ".github/workflows/build-android-3d.yml": {
+      "license": "MIT",
+      "sha256": "047865357a41b7f0576bfdfc0ff5401ed9e254512edba22ec3369426080c24f4",
+      "source": ".github/workflows/build-android-3d.yml"
+    },
+    "android/README.md": {
+      "license": "MIT",
+      "sha256": "cc62573e22e83d7c3e8867437d584997215237b4ecd509a3efcbc0cb595c77c5",
+      "source": "android/README.md"
+    },
+    "android/app/build.gradle": {
+      "license": "MIT",
+      "sha256": "b5bf2810525fdcee2cc8795a1521d5c52b1e776ea7fcc380571d0769cf2468ba",
+      "source": "android/app/build.gradle"
+    },
+    "android/app/src/main/AndroidManifest.xml": {
+      "license": "MIT",
+      "sha256": "706da62cff24d3f6e2bc116850adadfd85b6cdde8cf7f68cb8c565a66fbd3d97",
+      "source": "android/app/src/main/AndroidManifest.xml"
+    },
+    "android/app/src/main/cpp/CMakeLists.txt": {
+      "license": "MIT",
+      "sha256": "afaf42115a43a2a95157c8345d2caee89dbb3faa7dc489772a7eb381104ccfc4",
+      "source": "android/app/src/main/cpp/CMakeLists.txt"
+    },
+    "android/app/src/main/cpp/native_bridge.c": {
+      "license": "MIT",
+      "sha256": "09c09339a47c0be52f1495d267f19a73d12eff83735aef2ff8cd258a3a93a698",
+      "source": "android/app/src/main/cpp/native_bridge.c"
+    },
+    "android/app/src/main/java/org/personal/gameconsole/android/AudioOutput.java": {
+      "license": "MIT",
+      "sha256": "f07d40ae15b65054afc73971fa29ec2eed3215c8540fce3539fb447e12e40dad",
+      "source": "android/app/src/main/java/org/personal/gameconsole/android/AudioOutput.java"
+    },
+    "android/app/src/main/java/org/personal/gameconsole/android/CheatCodes.java": {
+      "license": "MIT",
+      "sha256": "eafd92718ef3cd12136eb99f488b0bc86eb28726e1d6dd8cbd2721493d3f6451",
+      "source": "android/app/src/main/java/org/personal/gameconsole/android/CheatCodes.java"
+    },
+    "android/app/src/main/java/org/personal/gameconsole/android/GameScreen.java": {
+      "license": "MIT",
+      "sha256": "2610a48430d86baef29908221cdf3705454bb502e811e052cd6fc6e6100cc1c4",
+      "source": "android/app/src/main/java/org/personal/gameconsole/android/GameScreen.java"
+    },
+    "android/app/src/main/java/org/personal/gameconsole/android/GlbReader.java": {
+      "license": "MIT",
+      "sha256": "5a2331eac8f48f5edcfe6a06b5944b349617e16595aceefea6be6453adad3e87",
+      "source": "android/app/src/main/java/org/personal/gameconsole/android/GlbReader.java"
+    },
+    "android/app/src/main/java/org/personal/gameconsole/android/GraphicsLabActivity.java": {
+      "license": "MIT",
+      "sha256": "260a93acb4f4e505a01b5ba96e2de37513a1a1d74a968fdb777561bffa86ce20",
+      "source": "android/app/src/main/java/org/personal/gameconsole/android/GraphicsLabActivity.java"
+    },
+    "android/app/src/main/java/org/personal/gameconsole/android/GraphicsSurface.java": {
+      "license": "MIT",
+      "sha256": "217f932e1475ec021555e52be7389fba23bbf5c1eb3d3964e5f852c9598a3dfb",
+      "source": "android/app/src/main/java/org/personal/gameconsole/android/GraphicsSurface.java"
+    },
+    "android/app/src/main/java/org/personal/gameconsole/android/MainActivity.java": {
+      "license": "MIT",
+      "sha256": "246e72bbba6940048f627face7c165353d599d4893aee8b0079161aa5935afcf",
+      "source": "android/app/src/main/java/org/personal/gameconsole/android/MainActivity.java"
+    },
+    "android/app/src/main/java/org/personal/gameconsole/android/NativeBridge.java": {
+      "license": "MIT",
+      "sha256": "4b012bf7576433b8256f8bf9cbb7b38bf152ec940f64e36a6cf51f47699955cb",
+      "source": "android/app/src/main/java/org/personal/gameconsole/android/NativeBridge.java"
+    },
+    "android/app/src/main/java/org/personal/gameconsole/android/PlaybackClock.java": {
+      "license": "MIT",
+      "sha256": "823560239ea810bd38695f700c4a3fd6d0b7757b6a0e6f939d6bdd05d33e1eda",
+      "source": "android/app/src/main/java/org/personal/gameconsole/android/PlaybackClock.java"
+    },
+    "android/app/src/main/java/org/personal/gameconsole/android/SceneModel.java": {
+      "license": "MIT",
+      "sha256": "ce1731edfc7e3e7de6fa7f4164ccb4aa9f2e8f200eb3e0b115939af5f5e9b910",
+      "source": "android/app/src/main/java/org/personal/gameconsole/android/SceneModel.java"
+    },
+    "android/app/src/main/res/drawable/console_icon.xml": {
+      "license": "MIT",
+      "sha256": "b85ac4366ac772e462e087ba64c37483726b5f38dc82126f8b5acd2648db0a96",
+      "source": "android/app/src/main/res/drawable/console_icon.xml"
+    },
+    "android/app/src/main/res/values/styles.xml": {
+      "license": "MIT",
+      "sha256": "40881d003875906b41c6b44b8c20a71e1a318ff1f279658419868c0707178497",
+      "source": "android/app/src/main/res/values/styles.xml"
+    },
+    "android/app/src/test/java/org/personal/gameconsole/android/GraphicsLogicTest.java": {
+      "license": "MIT",
+      "sha256": "872daeb5ebac706d1e919de456f0060435d8515fdca458384b03ef0eb8a4f48f",
+      "source": "android/app/src/test/java/org/personal/gameconsole/android/GraphicsLogicTest.java"
+    },
+    "android/build.gradle": {
+      "license": "MIT",
+      "sha256": "c3c0cf04da0fc239f391c774554d97d890018ab6e37e87cc62f6070d0c8c9909",
+      "source": "android/build.gradle"
+    },
+    "android/gradle.properties": {
+      "license": "MIT",
+      "sha256": "cc38bc495ca4e4d7fa2fe7c9c1112f36af7a63fbf4fc3e7a088e215942403385",
+      "source": "android/gradle.properties"
+    },
+    "android/settings.gradle": {
+      "license": "MIT",
+      "sha256": "07ea735ca426d6b3bef1f8f40d7b643d6ccca57691a56d6c49643435370bff3c",
+      "source": "android/settings.gradle"
+    },
+    "android/tests/HostLogicTest.java": {
+      "license": "MIT",
+      "sha256": "08b643db9656f1124211cd19fd61e8bba826f7e1902917c58c63e6cfbb129d4c",
+      "source": "android/tests/HostLogicTest.java"
+    }
+  }
+}

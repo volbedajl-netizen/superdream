@@ -1,0 +1,82 @@
+name: Build Android 3D Lab APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [android-3d-dev]
+    paths:
+      - 'android/**'
+      - '.github/workflows/build-android-3d.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android command-line tools
+        uses: android-actions/setup-android@v3
+        with:
+          packages: ''
+          log-accepted-android-sdk-licenses: 'false'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Prepare Android SDK and verified emulator source
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          test -n "$SDK"
+          command -v sdkmanager
+          sdkmanager --version
+          sdkmanager --sdk_root="$SDK" 'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
+          sh ios/Tools/mgba.sh
+          echo '91d6fbd32abcbdf030d58d3f562de25ebbc9d56040d513ff8e5c19bee9dacf14  .local/core.tgz' | sha256sum -c -
+          cmp .local/mgba-0.10.5/LICENSE notices/mgba-MPL-2.0.txt
+          cmp .local/mgba-0.10.5/src/third-party/inih/LICENSE.txt notices/inih-BSD-3-Clause.txt
+          cmp .local/mgba-0.10.5/src/third-party/blip_buf/license.txt notices/blip_buf-LGPL-2.1.txt
+      - name: Test portable host logic
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/host-tests"
+          JAVA=android/app/src/main/java/org/personal/gameconsole/android
+          javac -d "$RUNNER_TEMP/host-tests" "$JAVA/CheatCodes.java" "$JAVA/PlaybackClock.java" android/tests/HostLogicTest.java
+          java -cp "$RUNNER_TEMP/host-tests" org.personal.gameconsole.android.HostLogicTest
+      - name: Test 3D geometry and GLB validation, then compile APK
+        run: gradle -p android --no-daemon --stacktrace :app:testDebugUnitTest :app:assembleDebug
+      - name: Verify and package APK with matching source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp android/app/build/outputs/apk/debug/app-debug.apk dist/Console-Android-3D-Lab.apk
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          "$SDK/build-tools/35.0.0/apksigner" verify --verbose dist/Console-Android-3D-Lab.apk
+          "$SDK/build-tools/35.0.0/aapt" dump badging dist/Console-Android-3D-Lab.apk > dist/APK-INFO.txt
+          head -n 10 dist/APK-INFO.txt
+          unzip -l dist/Console-Android-3D-Lab.apk > dist/APK-CONTENTS.txt
+          grep -F 'lib/arm64-v8a/libconsole.so' dist/APK-CONTENTS.txt
+          grep -F 'lib/x86_64/libconsole.so' dist/APK-CONTENTS.txt
+          git archive --format=tar.gz -o dist/corresponding-source.tar.gz HEAD android ios/Platform/Core ios/Tools/mgba.sh notices LICENSE LICENSES LICENSING.md FILE_LICENSES.json TRADEMARKS.md THIRD_PARTY_NOTICES.md DEPENDENCY_NOTICES.md DEPENDENCY_REBUILD.md .github/workflows/build-android-3d.yml
+          cp .local/core.tgz dist/mgba-0.10.5-source.tar.gz
+          cp android/README.md dist/ANDROID-README.md
+          cp LICENSE LICENSING.md TRADEMARKS.md THIRD_PARTY_NOTICES.md DEPENDENCY_NOTICES.md DEPENDENCY_REBUILD.md dist/
+          cp -R notices dist/
+          { printf 'Independent 3D renderer lab alpha. No ROMs or proprietary assets. Not enhanced game scenery.\nSource commit: %s\n' "$GITHUB_SHA"; sha256sum dist/Console-Android-3D-Lab.apk; } > dist/BUILD.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: console-android-3d-lab
+          path: dist/
+          retention-days: 3
+          if-no-files-found: error

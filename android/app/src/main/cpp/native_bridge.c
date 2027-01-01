@@ -24,20 +24,21 @@ JNIEXPORT void JNICALL JNI_METHOD(close)(JNIEnv *env, jclass cls) { gameClose();
 JNIEXPORT jint JNICALL JNI_METHOD(width)(JNIEnv *env, jclass cls) { return core ? gameWidth() : 0; }
 JNIEXPORT jint JNICALL JNI_METHOD(height)(JNIEnv *env, jclass cls) { return core ? gameHeight() : 0; }
 JNIEXPORT jdouble JNICALL JNI_METHOD(rate)(JNIEnv *env, jclass cls) { return core ? gameRate() : 60; }
-JNIEXPORT void JNICALL JNI_METHOD(frame)(JNIEnv *env, jclass cls, jint held, jint taps, jint count, jintArray pixels) {
-    if (!core || !pixels || count < 1 || count > 8) return;
+JNIEXPORT jlong JNICALL JNI_METHOD(frame)(JNIEnv *env, jclass cls, jint held, jint taps, jint count, jintArray pixels) {
+    if (!core || !pixels || count < 1 || count > 8) return -1;
     size_t n = (size_t)gameWidth() * gameHeight();
-    if (!n || n > 256u*224u || (*env)->GetArrayLength(env, pixels) != (jsize)n) return;
+    if (!n || n > 256u*224u || (*env)->GetArrayLength(env, pixels) != (jsize)n) return -1;
     for (int i=0; i<count; i++) gameStep(held | (i==0 ? taps : 0));
     const uint32_t *video = gameVideo();
     jint *out = (*env)->GetIntArrayElements(env, pixels, NULL);
-    if (!out) return;
+    if (!out) return -1;
     // mGBA RGBA8 little-endian -> Android's packed ARGB_8888 integer.
     for (size_t i=0; i<n; i++) {
         uint32_t p = video[i];
         out[i] = (jint)(0xff000000u | ((p & 0xffu) << 16) | (p & 0xff00u) | ((p >> 16) & 0xffu));
     }
     (*env)->ReleaseIntArrayElements(env, pixels, out, 0);
+    return (jlong)core->frameCounter(core);
 }
 static jbyteArray copy_bytes(JNIEnv *env, const void *bytes, size_t size) {
     if (!bytes || !size || size > 32u*1024u*1024u) return NULL;

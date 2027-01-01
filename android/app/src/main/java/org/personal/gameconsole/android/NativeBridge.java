@@ -8,7 +8,7 @@ final class NativeBridge {
     static native int width();
     static native int height();
     static native double rate();
-    static native void frame(int held, int taps, int count, int[] pixels);
+    static native long frame(int held, int taps, int count, int[] pixels);
     static native byte[] saveState();
     static native boolean restoreState(byte[] state);
     static native byte[] batterySave();

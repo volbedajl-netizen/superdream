@@ -25,6 +25,7 @@ import android.view.WindowInsets;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
 import android.widget.Spinner;
@@ -56,6 +57,11 @@ public final class MainActivity extends Activity {
     private final ExecutorService imports = Executors.newSingleThreadExecutor();
     private SharedPreferences prefs;
     private GameScreen screen;
+    private FrameLayout displayRegion;
+    private GraphicsSurface liveSurface;
+    private boolean liveMode;
+    private int graphicsGeneration;
+    private long nativeTick=-1;
     private TextView title, status;
     private Button speedButton, menuButton;
     private File current;
@@ -74,14 +80,15 @@ public final class MainActivity extends Activity {
         File last = new File(romDir(), prefs.getString("last", ""));
         if (isRom(last)) openGame(last, true);
     }
-    @Override protected void onResume() { super.onResume(); resumed = true; startPlayback(); }
-    @Override protected void onPause() { resumed = false; stopPlayback(true); super.onPause(); }
+    @Override protected void onResume() { super.onResume(); resumed = true; if(liveSurface!=null)liveSurface.onResume(); startPlayback(); }
+    @Override protected void onPause() { resumed = false; stopPlayback(true); if(liveSurface!=null)liveSurface.onPause(); super.onPause(); }
     @Override protected void onDestroy() {
         destroyed = true;
         stopPlayback(true);
         if (current != null) NativeBridge.close();
         current = null;
         imports.shutdownNow();
+        disposeLiveSurface();
         super.onDestroy();
     }
     @Override public void onConfigurationChanged(Configuration config) {
@@ -116,9 +123,10 @@ public final class MainActivity extends Activity {
         if (!running || current == null) return;
         int due = clock.due(nanos, rate, speed);
         if (due > 0) {
-            NativeBridge.frame(touchHeld | keyHeld | axisHeld, taps, due, pixels);
+            nativeTick=NativeBridge.frame(touchHeld | keyHeld | axisHeld, taps, due, pixels);
             taps = 0;
-            screen.show(pixels);
+            if(liveSurface!=null)liveSurface.present(width,height,pixels,nativeTick);
+            else screen.show(pixels);
         }
         if (lastSave == 0) lastSave = nanos;
         if (nanos-lastSave > 45_000_000_000L) { saveResume(false); lastSave = nanos; }
@@ -132,6 +140,7 @@ public final class MainActivity extends Activity {
         startPlayback();
     }
     private void openGame(File rom, boolean resume) {
+        setLiveMode(false);nativeTick=-1;
         stopPlayback(true);
         if (current != null) NativeBridge.close();
         current = null; pixels = null; width = height = 0; screen.configure(0,0);
@@ -372,7 +381,29 @@ public final class MainActivity extends Activity {
         LinearLayout upper=row();addButton(upper,key("A",1),66,60);col.addView(upper);
         LinearLayout lower=row();addButton(lower,key("B",2),66,60);col.addView(lower);return col;
     }
+    private void disposeLiveSurface(){
+        graphicsGeneration++;
+        if(liveSurface!=null){if(resumed)liveSurface.onPause();if(displayRegion!=null)displayRegion.removeView(liveSurface);liveSurface=null;}
+    }
+    private void setLiveMode(boolean enabled){
+        if(enabled&&(current==null||!GraphicsLabActivity.supported(this))){toast("The live 3D display needs an OpenGL ES 3 device and an open cartridge.");return;}
+        liveMode=enabled;disposeLiveSurface();
+        if(displayRegion==null)return;
+        screen.setVisibility(enabled?View.GONE:View.VISIBLE);
+        if(enabled){
+            final int generation=graphicsGeneration;
+            liveSurface=new GraphicsSurface(this,SceneModel.liveDisplay(),new GraphicsSurface.Listener(){
+                @Override public void ready(){if(generation==graphicsGeneration)updateLabels();}
+                @Override public void failed(String reason){if(!destroyed&&generation==graphicsGeneration){setLiveMode(false);toast("3D display unavailable; returned to Classic. "+reason);}}
+            });
+            displayRegion.addView(liveSurface,new FrameLayout.LayoutParams(-1,-1));
+            if(!resumed)liveSurface.onPause();
+            if(pixels!=null)liveSurface.present(width,height,pixels,nativeTick);
+        }else if(pixels!=null)screen.show(pixels);
+        updateLabels();
+    }
     private void buildUi(){
+        disposeLiveSurface();
         boolean wide=getResources().getConfiguration().orientation==Configuration.ORIENTATION_LANDSCAPE;
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(BG);
         root.setPadding(dp(10),dp(6),dp(10),dp(6));
@@ -391,15 +422,16 @@ public final class MainActivity extends Activity {
         speedButton=button("1×",PANEL);speedButton.setOnClickListener(v->speedMenu());addButton(header,speedButton,55,44);
         menuButton=button("⋯",PANEL);menuButton.setContentDescription("Game options");menuButton.setOnClickListener(v->optionsMenu());addButton(header,menuButton,43,44);root.addView(header);
         screen=new GameScreen(this);screen.configure(width,height);if(pixels!=null)screen.show(pixels);
-        if(wide){LinearLayout play=row();play.addView(dpad(),new LinearLayout.LayoutParams(dp(176),ViewGroup.LayoutParams.MATCH_PARENT));play.addView(screen,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.MATCH_PARENT,1));play.addView(actions(),new LinearLayout.LayoutParams(dp(90),ViewGroup.LayoutParams.MATCH_PARENT));root.addView(play,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1));}
-        else {root.addView(screen,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1));LinearLayout deck=row();deck.addView(dpad());View spacer=new View(this);deck.addView(spacer,new LinearLayout.LayoutParams(0,1,1));deck.addView(actions());root.addView(deck);}
+        displayRegion=new FrameLayout(this);displayRegion.addView(screen,new FrameLayout.LayoutParams(-1,-1));
+        if(wide){LinearLayout play=row();play.addView(dpad(),new LinearLayout.LayoutParams(dp(176),ViewGroup.LayoutParams.MATCH_PARENT));play.addView(displayRegion,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.MATCH_PARENT,1));play.addView(actions(),new LinearLayout.LayoutParams(dp(90),ViewGroup.LayoutParams.MATCH_PARENT));root.addView(play,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1));}
+        else {root.addView(displayRegion,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1));LinearLayout deck=row();deck.addView(dpad());View spacer=new View(this);deck.addView(spacer,new LinearLayout.LayoutParams(0,1,1));deck.addView(actions());root.addView(deck);}
         LinearLayout bottom=row();addButton(bottom,key("L",512),55,42);addButton(bottom,key("Select",4),70,42);addButton(bottom,key("Start",8),70,42);addButton(bottom,key("R",256),55,42);root.addView(bottom);
-        setContentView(root);root.requestApplyInsets();updateLabels();
+        setContentView(root);root.requestApplyInsets();updateLabels();if(liveMode&&current!=null)setLiveMode(true);
     }
-    private void updateLabels(){if(title==null)return;title.setText(current==null?"Console Android":name(current));status.setText(current==null?"Classic alpha · GB / GBC / GBA":"Classic · "+speedLabel(speed)+(speed>1?" · muted":"")+(cheats?" · cheats on":""));speedButton.setText(speedLabel(speed));speedButton.setEnabled(current!=null);}
+    private void updateLabels(){if(title==null)return;title.setText(current==null?"Console 3D Lab":name(current));status.setText(current==null?"Classic · 3D renderer lab available":(liveMode?"3D display demo · ":"Classic · ")+speedLabel(speed)+(speed>1?" · muted":"")+(cheats?" · cheats on":""));speedButton.setText(speedLabel(speed));speedButton.setEnabled(current!=null);}
     private static String speedLabel(double n){return n==(int)n?((int)n)+"×":n+"×";}
     private void speedMenu(){if(current==null||busy)return;PopupMenu menu=new PopupMenu(this,speedButton);for(int i=0;i<SPEEDS.length;i++)menu.getMenu().add(0,i,i,speedLabel(SPEEDS[i])+(SPEEDS[i]==speed?" ✓":""));menu.setOnMenuItemClickListener(item->{setSpeed(SPEEDS[item.getItemId()]);return true;});menu.show();}
-    private void optionsMenu(){if(busy)return;PopupMenu m=new PopupMenu(this,menuButton);m.getMenu().add(0,1,1,"Import ROM");m.getMenu().add(0,2,2,"Save resume point");m.getMenu().add(0,3,3,"Cheat codes");m.getMenu().add(0,4,4,"Export battery save");m.getMenu().add(0,5,5,"Import battery save");m.getMenu().add(0,6,6,"About this alpha");for(int i=2;i<=5;i++)m.getMenu().findItem(i).setEnabled(current!=null&&(i!=3||width==240));m.setOnMenuItemClickListener(item->{switch(item.getItemId()){case 1:pickRom();break;case 2:saveResume(true);break;case 3:cheatEditor();break;case 4:exportBattery();break;case 5:chooseBattery();break;case 6:new AlertDialog.Builder(this).setTitle("Console Android alpha").setMessage("Independent personal-use host using mGBA 0.10.5 and the superdream core interface. Classic graphics only in this build. No ROMs or enhancement artwork are included. 3D rendering is a future porting stage.").setPositiveButton("OK",null).show();break;}return true;});m.show();}
+    private void optionsMenu(){if(busy)return;PopupMenu m=new PopupMenu(this,menuButton);m.getMenu().add(0,1,1,"Import ROM");m.getMenu().add(0,2,2,"Save resume point");m.getMenu().add(0,3,3,"Cheat codes");m.getMenu().add(0,4,4,"Export battery save");m.getMenu().add(0,5,5,"Import battery save");m.getMenu().add(0,6,6,"About this alpha");m.getMenu().add(0,7,7,"3D graphics lab / Open GLB");m.getMenu().add(0,8,8,liveMode?"Return to Classic display":"Live 3D display (experimental)");m.getMenu().findItem(8).setEnabled(current!=null);for(int i=2;i<=5;i++)m.getMenu().findItem(i).setEnabled(current!=null&&(i!=3||width==240));m.setOnMenuItemClickListener(item->{switch(item.getItemId()){case 1:pickRom();break;case 2:saveResume(true);break;case 3:cheatEditor();break;case 4:exportBattery();break;case 5:chooseBattery();break;case 6:new AlertDialog.Builder(this).setTitle("Console 3D Lab alpha").setMessage("Independent personal-use host using mGBA 0.10.5 and the superdream core interface. The OpenGL ES 3 lab renders original sample geometry and local static GLB models. The live 3D display is a texture on 3D geometry, not enhanced game scenery. No ROMs or game artwork are included.").setPositiveButton("OK",null).show();break;case 7:startActivity(new Intent(this,GraphicsLabActivity.class));break;case 8:setLiveMode(!liveMode);break;}return true;});m.show();}
     private static int bit(int key){switch(key){case KeyEvent.KEYCODE_BUTTON_A:case KeyEvent.KEYCODE_Z:return 1;case KeyEvent.KEYCODE_BUTTON_B:case KeyEvent.KEYCODE_X:return 2;case KeyEvent.KEYCODE_BUTTON_SELECT:case KeyEvent.KEYCODE_SHIFT_RIGHT:return 4;case KeyEvent.KEYCODE_BUTTON_START:case KeyEvent.KEYCODE_ENTER:return 8;case KeyEvent.KEYCODE_DPAD_RIGHT:return 16;case KeyEvent.KEYCODE_DPAD_LEFT:return 32;case KeyEvent.KEYCODE_DPAD_UP:return 64;case KeyEvent.KEYCODE_DPAD_DOWN:return 128;case KeyEvent.KEYCODE_BUTTON_R1:case KeyEvent.KEYCODE_S:return 256;case KeyEvent.KEYCODE_BUTTON_L1:case KeyEvent.KEYCODE_A:return 512;default:return 0;}}
     @Override public boolean dispatchKeyEvent(KeyEvent event){int b=bit(event.getKeyCode());if(b!=0&&running&&!busy){if(event.getAction()==KeyEvent.ACTION_DOWN){if((keyHeld&b)==0)taps|=b;keyHeld|=b;}else if(event.getAction()==KeyEvent.ACTION_UP)keyHeld&=~b;return true;}return super.dispatchKeyEvent(event);}
     @Override public boolean onGenericMotionEvent(MotionEvent e){if(running&&!busy&&e.isFromSource(InputDevice.SOURCE_JOYSTICK)&&e.getAction()==MotionEvent.ACTION_MOVE){float x=e.getAxisValue(MotionEvent.AXIS_HAT_X),y=e.getAxisValue(MotionEvent.AXIS_HAT_Y);if(Math.abs(x)<0.4)x=e.getAxisValue(MotionEvent.AXIS_X);if(Math.abs(y)<0.4)y=e.getAxisValue(MotionEvent.AXIS_Y);int next=(x>0.45?16:x< -0.45?32:0)|(y>0.45?128:y< -0.45?64:0);taps|=next&~axisHeld;axisHeld=next;return true;}return super.onGenericMotionEvent(e);}
