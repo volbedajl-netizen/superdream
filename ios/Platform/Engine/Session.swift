@@ -114,6 +114,14 @@ private func identity(_ file: URL) throws -> String {
     selection = GridSelection(choice, panel: panel)
   }
   public let rate: Double, width: Int, height: Int
+  public let cartridgeID: String
+  public func setCheats(_ lines: String, format: Int32) -> Bool {
+    precondition(Self.owner === self)
+    return lines.withCString { gameSetCheats($0, format) }
+  }
+  public func clearAudio() {
+    if Self.owner === self { gameClearAudio() }
+  }
   public var display: Data {
     precondition(Self.owner === self)
     return Data(bytes: gameVideo(), count: width * height * 4)
@@ -123,6 +131,7 @@ private func identity(_ file: URL) throws -> String {
   }
   fileprivate init(_ item: Cartridge, directory: URL, store: PackStore?) throws {
     guard Self.owner == nil else { throw ImportError.occupied }
+    cartridgeID = item.id
     resume = directory.appendingPathComponent(item.id + "-v1.state")
     size = Int(gameBoot(item.url.path, directory.appendingPathComponent(item.id + ".sav").path))
     guard size > 0 else { throw ImportError.unsupported }
