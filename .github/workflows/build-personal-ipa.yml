@@ -1,0 +1,95 @@
+name: Build personal iPhone IPA
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build-personal-ipa.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Prepare Apple development tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -d /Applications/Xcode_27.2.app ]; then
+            sudo xcode-select -s /Applications/Xcode_27.2.app/Contents/Developer
+          fi
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          if ! xcrun --sdk iphoneos --find metal; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+          xcrun --sdk iphoneos --find metal
+          command -v cmake || brew install cmake
+          command -v xcodegen || brew install xcodegen
+          python3 -V
+
+      - name: Generate independent device project
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash ./setup phone --independent --name "Console" --bundle-id org.personal.gameconsole
+          xcodebuild -list -project ios/superdream.xcodeproj
+
+      - name: Compile for arm64 iPhone without signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -project ios/superdream.xcodeproj -scheme superdream \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/superdream-build" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package IPA and corresponding source
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/superdream-build/Build/Products/Release-iphoneos/superdream.app"
+          test -d "$APP"
+          test -f "$APP/default.metallib"
+          EXEC=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist")
+          file "$APP/$EXEC"
+          /usr/bin/lipo -archs "$APP/$EXEC" | grep -w arm64
+          mkdir -p "$RUNNER_TEMP/package/Payload" dist
+          ditto "$APP" "$RUNNER_TEMP/package/Payload/superdream.app"
+          (cd "$RUNNER_TEMP/package" && /usr/bin/zip -qr "$GITHUB_WORKSPACE/dist/Superdream.ipa" Payload)
+          /usr/bin/unzip -tq dist/Superdream.ipa
+          git archive --format=tar.gz -o dist/corresponding-source.tar.gz HEAD \
+            ios setup notices LICENSE LICENSES LICENSING.md FILE_LICENSES.json TRADEMARKS.md \
+            README.md THIRD_PARTY_NOTICES.md DEPENDENCY_NOTICES.md DEPENDENCY_REBUILD.md \
+            .github/workflows/build-personal-ipa.yml
+          cp .local/core.tgz dist/mgba-0.10.5-source.tar.gz
+          if [ -f .local/draco/draco-1.5.9.tgz ]; then
+            cp .local/draco/draco-1.5.9.tgz dist/draco-1.5.9-source.tar.gz
+          fi
+          cp LICENSE LICENSING.md TRADEMARKS.md THIRD_PARTY_NOTICES.md DEPENDENCY_NOTICES.md DEPENDENCY_REBUILD.md dist/
+          cp -R notices dist/
+          cp ios/Packages/Emerald/LICENSE dist/Emerald-LICENSE.txt
+          {
+            printf '%s\n' 'Unofficial independent personal-use build of the superdream emulator.'
+            printf '%s\n' 'No ROM, Nintendo models, or signing credentials included.'
+            printf '%s\n' 'Required Notice: Copyright 2026 Anshu Chimala and the superdream enhancement contributors. Licensed under PolyForm Noncommercial 1.0.0.'
+            printf 'Source commit: %s\n' "$GITHUB_SHA"
+            printf '%s\n' 'See DEPENDENCY_REBUILD.md and the included corresponding source for modification/relink instructions.'
+            xcodebuild -version
+            shasum -a 256 dist/Superdream.ipa
+          } > dist/BUILD.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: personal-iphone-ipa
+          path: dist/
+          retention-days: 1
+          if-no-files-found: error
