@@ -1,0 +1,72 @@
+# Manual-only fallback for the personal V2 branch.
+# Use the individual free M2 allowance; do not enable pay-as-you-go.
+workflows:
+  personal-ios-v2:
+    name: SuperDream personal iPhone V2 (unsigned)
+    instance_type: mac_mini_m2
+    max_build_duration: 75
+    environment:
+      xcode: "27.2"
+    scripts:
+      - name: Verify Xcode and Metal toolchain
+        script: |
+          set -euo pipefail
+          xcodebuild -version
+          xcodebuild -version | grep -q '^Xcode 27\.2'
+          xcrun --sdk iphoneos --show-sdk-version
+          if ! xcrun --sdk iphoneos --find metal; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+          xcrun --sdk iphoneos --find metal
+          command -v cmake || brew install cmake
+          command -v xcodegen || brew install xcodegen
+          python3 -V
+      - name: Generate independent iPhone project
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          bash ./setup phone --independent --name "Console V2" --bundle-id org.personal.gameconsole.v2
+          xcodebuild -list -project ios/superdream.xcodeproj
+      - name: Compile unsigned ARM64 IPA
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          xcodebuild -project ios/superdream.xcodeproj -scheme superdream \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath "$CM_BUILD_DIR/.cm-derived" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build
+      - name: Validate, package and include corresponding source
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          APP="$CM_BUILD_DIR/.cm-derived/Build/Products/Release-iphoneos/superdream.app"
+          test -d "$APP"
+          test -f "$APP/default.metallib"
+          EXEC=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist")
+          /usr/bin/lipo -archs "$APP/$EXEC" | grep -w arm64
+          mkdir -p .cm-package/Payload dist
+          ditto "$APP" .cm-package/Payload/superdream.app
+          (cd .cm-package && /usr/bin/zip -qr "$CM_BUILD_DIR/dist/Superdream-V2.ipa" Payload)
+          /usr/bin/unzip -tq dist/Superdream-V2.ipa
+          git archive --format=tar.gz -o dist/corresponding-source.tar.gz HEAD \
+            ios setup notices LICENSE LICENSES LICENSING.md FILE_LICENSES.json TRADEMARKS.md \
+            README.md THIRD_PARTY_NOTICES.md DEPENDENCY_NOTICES.md DEPENDENCY_REBUILD.md \
+            .github/workflows/build-personal-ipa.yml codemagic.yaml
+          cp .local/core.tgz dist/mgba-0.10.5-source.tar.gz
+          if [ -f .local/draco/draco-1.5.9.tgz ]; then
+            cp .local/draco/draco-1.5.9.tgz dist/draco-1.5.9-source.tar.gz
+          fi
+          cp LICENSE LICENSING.md TRADEMARKS.md THIRD_PARTY_NOTICES.md DEPENDENCY_NOTICES.md DEPENDENCY_REBUILD.md dist/
+          cp -R notices dist/
+          cp ios/Packages/Emerald/LICENSE dist/Emerald-LICENSE.txt
+          {
+            printf '%s\n' 'Unofficial independent personal-use V2 build of the superdream emulator. Experimental playback controls and smoother 3D.'
+            printf '%s\n' 'No ROM, Nintendo models, or signing credentials included.'
+            printf '%s\n' 'Required Notice: Copyright 2026 Anshu Chimala and the superdream enhancement contributors. Licensed under PolyForm Noncommercial 1.0.0.'
+            printf 'Source commit: %s\n' "$(git rev-parse HEAD)"
+            xcodebuild -version
+            shasum -a 256 dist/Superdream-V2.ipa
+          } > dist/BUILD.txt
+    artifacts:
+      - dist/**
